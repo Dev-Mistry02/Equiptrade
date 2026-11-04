@@ -213,7 +213,7 @@ router.get('/home', async (_req, res) => {
       },
     ])
 
-    res.set('Cache-Control', 'no-store')
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
     return res.json({
       listings: summary?.listings || [],
       categories: CATEGORY_GROUPS.map((category, index) => ({

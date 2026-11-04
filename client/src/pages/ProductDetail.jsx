@@ -28,6 +28,7 @@ import { api } from '../api'
 import {
   EquipmentCard,
   formatEquipmentPrice,
+  getResponsiveImageSource,
 } from '../components/MarketplaceComponents'
 import {
   getCachedListings,
@@ -95,6 +96,7 @@ export default function ProductDetail({
   const [feedbackSending, setFeedbackSending] = useState(false)
   const [feedbackError, setFeedbackError] = useState('')
   const productRequestVersion = useRef(0)
+  const productRequestController = useRef(null)
 
   const [inspectionNoticeDismissed, setInspectionNoticeDismissed] = useState(() => {
     try {
@@ -204,6 +206,9 @@ export default function ProductDetail({
     if (!slug) return
 
     const requestId = ++productRequestVersion.current
+    productRequestController.current?.abort()
+    const controller = new AbortController()
+    productRequestController.current = controller
 
     try {
       const cachedCandidate = getCachedProduct(slug)
@@ -216,7 +221,9 @@ export default function ProductDetail({
 
       // First try specific endpoint
       try {
-        const direct = await api.getEquipmentByIdOrSlug(slug)
+        const direct = await api.getEquipmentByIdOrSlug(slug, {
+          signal: controller.signal,
+        })
         if (isPublicQualityListing(direct)) {
           found = direct
         }
@@ -227,7 +234,10 @@ export default function ProductDetail({
       if (requestId !== productRequestVersion.current) return
 
       if (!found) {
-        const data = await api.getEquipment({ page: 1, limit: 24 })
+        const data = await api.getEquipment(
+          { page: 1, limit: 24 },
+          { signal: controller.signal }
+        )
         if (requestId !== productRequestVersion.current) return
         if (!data || !Array.isArray(data.listings)) {
           throw new Error('The marketplace returned an unexpected response.')
@@ -252,7 +262,10 @@ export default function ProductDetail({
 
       if (listingsLoaded) return
 
-      api.getEquipment({ page: 1, limit: 24 })
+      api.getEquipment(
+        { page: 1, limit: 24 },
+        { signal: controller.signal }
+      )
         .then(data => {
           if (requestId !== productRequestVersion.current) return
           if (!data || !Array.isArray(data.listings)) {
@@ -295,11 +308,18 @@ export default function ProductDetail({
       loadProduct()
       return () => {
         productRequestVersion.current += 1
+        productRequestController.current?.abort()
       }
     } else {
       // Background load other listings for related items
       let active = true
-      api.getEquipment({ page: 1, limit: 24 })
+      productRequestController.current?.abort()
+      const controller = new AbortController()
+      productRequestController.current = controller
+      api.getEquipment(
+        { page: 1, limit: 24 },
+        { signal: controller.signal }
+      )
         .then(data => {
           if (!active) return
           if (!data || !Array.isArray(data.listings)) {
@@ -316,6 +336,7 @@ export default function ProductDetail({
 
       return () => {
         active = false
+        controller.abort()
       }
     }
   }, [slug, loadProduct, initialProduct])
@@ -329,6 +350,16 @@ export default function ProductDetail({
     if (item.image) return [item.image]
     return []
   }, [item])
+  const activeImageSource = images[activeImage] || images[0]
+  const activeImageSrcSet = activeImageSource
+    ? [640, 960, 1200, 1600]
+      .map(width => {
+        const src = getResponsiveImageSource(activeImageSource, width)
+        return src ? `${src} ${width}w` : ''
+      })
+      .filter(Boolean)
+      .join(', ')
+    : ''
 
   // Related equipment
   const relatedListings = useMemo(() => {
@@ -678,9 +709,16 @@ export default function ProductDetail({
             <div className="pd-main-image-wrap">
               {images.length > 0 ? (
                 <img
-                  src={images[activeImage] || images[0]}
+                  src={getResponsiveImageSource(activeImageSource, 1200) || activeImageSource}
+                  srcSet={activeImageSrcSet || undefined}
+                  sizes="(max-width: 700px) 100vw, (max-width: 1200px) 50vw, 600px"
                   alt={item.name}
                   className="pd-main-image"
+                  width="1200"
+                  height="800"
+                  fetchPriority="high"
+                  decoding="async"
+                  loading="eager"
                 />
               ) : (
                 <div className="pd-image-empty">
@@ -716,7 +754,14 @@ export default function ProductDetail({
                     onClick={() => setActiveImage(index)}
                     aria-label={`View photo ${index + 1}`}
                   >
-                    <img src={imgUrl} alt={`${item.name} thumbnail ${index + 1}`} />
+                    <img
+                      src={getResponsiveImageSource(imgUrl, 160) || imgUrl}
+                      alt={`${item.name} thumbnail ${index + 1}`}
+                      width="160"
+                      height="120"
+                      loading="lazy"
+                      decoding="async"
+                    />
                   </button>
                 ))}
               </div>
@@ -1121,9 +1166,12 @@ export default function ProductDetail({
             <div className="pd-modal-product-summary">
               {images[0] ? (
                 <img
-                  src={images[0]}
+                  src={getResponsiveImageSource(images[0], 160) || images[0]}
                   alt={item.name}
                   className="pd-modal-thumb"
+                  width="160"
+                  height="120"
+                  decoding="async"
                 />
               ) : (
                 <div className="pd-modal-thumb pd-image-empty">

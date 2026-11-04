@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react'
-import imageCompression from 'browser-image-compression'
 import { z } from 'zod'
 import { api } from '../api'
 import { inventoryConditions } from '../data'
@@ -1299,6 +1298,9 @@ async function uploadToCloudinary(file) {
   let optimizedFile = file
 
   try {
+    const { default: imageCompression } = await import(
+      'browser-image-compression'
+    )
     optimizedFile =
       await imageCompression(
         file,

@@ -72,7 +72,20 @@ export function clearUserAccessToken() {
 
 async function request(path, options = {}) {
   let response
+  let timeoutId
+  let externalSignal
+  let externalAbortHandler
   const { timeoutMs = 15000, ...fetchOptions } = options
+  const cleanupRequest = () => {
+    if (timeoutId !== undefined) {
+      window.clearTimeout(timeoutId)
+      timeoutId = undefined
+    }
+    if (externalSignal && externalAbortHandler) {
+      externalSignal.removeEventListener('abort', externalAbortHandler)
+      externalAbortHandler = undefined
+    }
+  }
 
   const isGetRequest = !(fetchOptions.method && fetchOptions.method.toUpperCase() !== 'GET')
 
@@ -89,14 +102,23 @@ async function request(path, options = {}) {
     }
 
     let signal = fetchOptions.signal
-    if (!signal) {
-      if (typeof AbortSignal.timeout === 'function') {
-        signal = AbortSignal.timeout(timeoutMs)
-      } else {
-        const controller = new AbortController()
-        setTimeout(() => controller.abort(), timeoutMs)
-        signal = controller.signal
+    if (!signal && typeof AbortSignal.timeout === 'function') {
+      signal = AbortSignal.timeout(timeoutMs)
+    } else {
+      const controller = new AbortController()
+      externalSignal = signal
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort()
+        } else {
+          externalAbortHandler = () => controller.abort()
+          externalSignal.addEventListener('abort', externalAbortHandler, {
+            once: true,
+          })
+        }
       }
+      timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
+      signal = controller.signal
     }
 
     response = await fetch(`${API_URL}${path}`, {
@@ -107,6 +129,7 @@ async function request(path, options = {}) {
       signal,
     })
   } catch (error) {
+    cleanupRequest()
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
       throw new Error(
         'The EquipTrade server did not respond in time. Check the server and database connection, then try again.',
@@ -121,16 +144,21 @@ async function request(path, options = {}) {
   }
 
   if (response.status === 204) {
+    cleanupRequest()
     return null
   }
 
-  const contentType = response.headers.get('content-type') || ''
-
-  const data = contentType.includes('application/json')
-    ? await response.json()
-    : {
-        message: `Server returned HTTP ${response.status}. Restart the API server and try again.`,
-      }
+  let data
+  try {
+    const contentType = response.headers.get('content-type') || ''
+    data = contentType.includes('application/json')
+      ? await response.json()
+      : {
+          message: `Server returned HTTP ${response.status}. Restart the API server and try again.`,
+        }
+  } finally {
+    cleanupRequest()
+  }
 
   const method = (fetchOptions.method || 'GET').toUpperCase()
   const requiresUserAuthentication =
@@ -272,8 +300,11 @@ export const api = {
     )
   },
 
-  getEquipmentByIdOrSlug: idOrSlug =>
-    request(`/equipment/${encodeURIComponent(idOrSlug)}`),
+  getEquipmentByIdOrSlug: (idOrSlug, options = {}) =>
+    request(`/equipment/${encodeURIComponent(idOrSlug)}`, {
+      timeoutMs: COLD_START_TIMEOUT_MS,
+      ...options,
+    }),
 
   getAdminSubmissions: () =>
     request('/admin/submissions', {

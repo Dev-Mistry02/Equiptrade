@@ -6,6 +6,19 @@ import { equipment as featuredEquipment } from '../data'
 import { isPublicQualityListing } from '../listingQuality'
 import { getCachedListings, setCachedListings } from '../marketplaceCache'
 
+function optimizeHeroImage(image) {
+  try {
+    const url = new URL(image)
+    if (url.hostname !== 'images.unsplash.com') return image
+
+    url.searchParams.set('w', '1080')
+    url.searchParams.set('q', '80')
+    return url.toString()
+  } catch {
+    return image
+  }
+}
+
 const homeSlides = [
   {
     eyebrow: "India's verified industrial marketplace",
@@ -20,7 +33,7 @@ const homeSlides = [
     eyebrow: 'For plant teams and industrial buyers',
     title: ['Find Industrial', 'Equipment & Spares', 'Across India'],
     description: 'For plant engineers, factory owners, maintenance teams, and procurement managers sourcing DG sets, transformers, heavy motors, MRO spares, and surplus machinery.',
-    image: featuredEquipment[0].image,
+    image: optimizeHeroImage(featuredEquipment[0].image),
     imageAlt: 'Industrial machinery available from verified sellers',
     imageNote: 'The right machine. Ready.',
     searchPlaceholder: 'Search DG sets, transformers, OEM part numbers, and surplus spares…',
@@ -29,7 +42,7 @@ const homeSlides = [
     eyebrow: 'For plant teams and industrial buyers',
     title: ['Source Machinery,', 'Electrical Equipment', '& Surplus Spares'],
     description: 'Compare industrial machinery, plant equipment, and surplus inventory from verified Indian sellers.',
-    image: featuredEquipment[2].image,
+    image: optimizeHeroImage(featuredEquipment[2].image),
     imageAlt: 'Material handling equipment for Indian businesses',
     imageNote: 'Better use for every asset.',
     searchPlaceholder: 'Search DG sets, transformers, OEM part numbers, and surplus spares…',
@@ -94,28 +107,32 @@ export default function Home({ navigate, setSelected, onSaveListing, search, set
   })
   const [loading, setLoading] = useState(() => !cachedHomeData)
   const [error, setError] = useState('')
-  const loadEquipment = useCallback(async () => {
+  const loadEquipment = useCallback(async ({ signal } = {}) => {
     const cached = Boolean(getCachedListings('home'))
     if (!cached) setLoading(true)
     setError('')
 
     try {
-      const data = await api.getHomeEquipment()
+      const data = await api.getHomeEquipment({ signal })
+      if (signal?.aborted) return
       setCachedListings('home', data)
       setHomeData(data)
     } catch (requestError) {
+      if (signal?.aborted) return
       if (cached) {
         console.warn('Unable to refresh cached marketplace listings:', requestError)
       } else {
         setError(requestError.message || 'Unable to load equipment.')
       }
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    loadEquipment()
+    const controller = new AbortController()
+    loadEquipment({ signal: controller.signal })
+    return () => controller.abort()
   }, [loadEquipment])
 
   useEffect(() => {
@@ -197,9 +214,9 @@ export default function Home({ navigate, setSelected, onSaveListing, search, set
                     alt={slide.imageAlt}
                     width="900"
                     height="620"
-                    fetchPriority="high"
+                    fetchPriority={activeSlide === 0 ? 'high' : 'auto'}
                     decoding="async"
-                    loading="eager"
+                    loading={activeSlide === 0 ? 'eager' : 'lazy'}
                   />
               </picture>
               <div className="image-label"><span className="status-dot" /> The equipment marketplace <strong>{homeData.totalListings}</strong> listings</div>
@@ -234,7 +251,7 @@ export default function Home({ navigate, setSelected, onSaveListing, search, set
       <section className="section container home-categories">
         <SectionHeading eyebrow="The right tool for the job" title="Explore equipment" link="All equipment" onClick={() => navigate('browse')} />
         <p className="home-section-intro">Find heavy electrical equipment, industrial machinery, plant assets, MRO spares, and surplus inventory for your operations.</p>
-        {loading ? <div className="home-category-loader" role="status" aria-label="Loading categories"><LoaderCircle className="action-spinner" size={28} /></div> : error ? <div className="home-state"><p className="data-error">{error}</p><button className="button button-dark" onClick={loadEquipment}>Try again</button></div> : <div className="category-grid">{categoryNames.map(category => { const Icon = categoryIcons[category.icon] || Factory; return <button className="category-card" key={category.name} onClick={() => { setSearch(''); navigate('browse', { filters: { category: category.name } }) }}><span className={`category-icon ${category.color}`}><Icon size={24} aria-hidden="true" /></span><span className="category-name">{category.name}</span><span className="category-count">{category.count} {category.count === 1 ? 'listing' : 'listings'} <ArrowRight size={14} /></span></button> })}</div>}
+        {loading ? <div className="home-category-loader" role="status" aria-label="Loading categories"><LoaderCircle className="action-spinner" size={28} /></div> : error ? <div className="home-state"><p className="data-error">{error}</p><button className="button button-dark" onClick={() => loadEquipment()}>Try again</button></div> : <div className="category-grid">{categoryNames.map(category => { const Icon = categoryIcons[category.icon] || Factory; return <button className="category-card" key={category.name} onClick={() => { setSearch(''); navigate('browse', { filters: { category: category.name } }) }}><span className={`category-icon ${category.color}`}><Icon size={24} aria-hidden="true" /></span><span className="category-name">{category.name}</span><span className="category-count">{category.count} {category.count === 1 ? 'listing' : 'listings'} <ArrowRight size={14} /></span></button> })}</div>}
       </section>
 
       <section className="section section-muted home-surplus-section">

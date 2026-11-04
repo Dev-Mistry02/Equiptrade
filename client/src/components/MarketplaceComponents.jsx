@@ -17,7 +17,7 @@ export function formatEquipmentPrice(item, fallback = 'Price on request') {
     : price
 }
 
-function getResponsiveImageSource(image, width) {
+export function getResponsiveImageSource(image, width) {
   try {
     const url = new URL(image)
     if (url.hostname !== 'res.cloudinary.com') return ''
