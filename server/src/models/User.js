@@ -66,6 +66,12 @@ const userSchema = new mongoose.Schema(
       default: 0,
       select: false,
     },
+
+    authProvider: {
+      type: String,
+      enum: ['email-otp'],
+      default: 'email-otp',
+    },
   },
   {
     timestamps: true,
