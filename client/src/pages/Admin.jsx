@@ -13,6 +13,8 @@ import {
   Moon,
   ArrowLeft,
   Package,
+  MoreVertical,
+  Pencil,
 } from 'lucide-react'
 import { api } from '../api'
 import { formatEquipmentPrice } from '../components/MarketplaceComponents'
@@ -49,6 +51,8 @@ export default function Admin({
   const [error, setError] = useState('')
   const [expandedId, setExpandedId] = useState(null)
   const [processingId, setProcessingId] = useState(null)
+  const [openMenuId, setOpenMenuId] = useState(null)
+  const [editingItem, setEditingItem] = useState(null)
   const [oemPartNumberDraft, setOemPartNumberDraft] = useState('')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -228,6 +232,27 @@ export default function Admin({
     } catch (requestError) {
       console.error('Failed to update OEM part number:', requestError)
       notify(requestError.message || 'Failed to update OEM part number.')
+    } finally {
+      setProcessingId(null)
+    }
+  }
+
+  const updateProductDetails = async (id, payload) => {
+    if (processingId) return false
+    setProcessingId(id)
+    try {
+      const updated = await api.updateSubmissionDetails(id, payload)
+      setSubmissions(items => items.map(item =>
+        item._id === id ? { ...item, ...updated } : item
+      ))
+      invalidateAllListings()
+      setEditingItem(null)
+      notify('Product details saved. Published listings now show the update.')
+      return true
+    } catch (requestError) {
+      console.error('Failed to update product details:', requestError)
+      notify(requestError.message || 'Unable to update product details.')
+      return false
     } finally {
       setProcessingId(null)
     }
@@ -559,7 +584,7 @@ export default function Admin({
                       <th>Submitted</th>
                       <th>Status</th>
                       <th>Decision</th>
-                      <th>Remove</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -643,24 +668,28 @@ export default function Admin({
                               <span className="decision-complete">Decision saved</span>
                             )}
                           </td>
-                          <td data-label="Remove">
-                            <button
-                              type="button"
-                              className="delete-button"
-                              aria-label={`Delete ${item.name}`}
-                              onClick={(event) => {
-                                event.stopPropagation()
+                          <td data-label="Actions">
+                            <AdminListingActions
+                              item={item}
+                              open={openMenuId === item._id}
+                              onToggle={() => setOpenMenuId(current =>
+                                current === item._id ? null : item._id
+                              )}
+                              onEdit={() => {
+                                setOpenMenuId(null)
+                                setEditingItem(item)
+                              }}
+                              onDelete={() => {
+                                setOpenMenuId(null)
                                 deleteSubmission(item)
                               }}
-                            >
-                              <Trash2 size={16} />
-                            </button>
+                            />
                           </td>
                         </tr>
 
                         {expandedId === item._id && (
                           <tr className="request-details-row">
-                            <td colSpan="7">
+                            <td colSpan="8">
                               <AdminProductDetails
                                 item={item}
                                 processingId={processingId}
@@ -710,6 +739,7 @@ export default function Admin({
                       <th>Category</th>
                       <th>Asking price</th>
                       <th>Sold at</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -747,6 +777,23 @@ export default function Admin({
                                 timeStyle: 'short',
                               })
                             : '—'}
+                        </td>
+                        <td>
+                          <AdminListingActions
+                            item={item}
+                            open={openMenuId === item._id}
+                            onToggle={() => setOpenMenuId(current =>
+                              current === item._id ? null : item._id
+                            )}
+                            onEdit={() => {
+                              setOpenMenuId(null)
+                              setEditingItem(item)
+                            }}
+                            onDelete={() => {
+                              setOpenMenuId(null)
+                              deleteSubmission(item)
+                            }}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -805,6 +852,243 @@ export default function Admin({
         </div>
       )}
 
+      {editingItem && (
+        <ProductEditModal
+          key={editingItem._id}
+          item={editingItem}
+          processing={processingId === editingItem._id}
+          onClose={() => setEditingItem(null)}
+          onSave={updateProductDetails}
+        />
+      )}
+
+    </div>
+  )
+}
+
+function AdminListingActions({ item, open, onToggle, onEdit, onDelete }) {
+  return (
+    <div className="admin-row-actions">
+      <button
+        type="button"
+        className="admin-row-menu-toggle"
+        aria-label={`Actions for ${item.name}`}
+        aria-expanded={open}
+        onClick={event => {
+          event.stopPropagation()
+          onToggle()
+        }}
+      >
+        <MoreVertical size={18} />
+      </button>
+      {open && (
+        <div className="admin-row-menu" role="menu">
+          <button type="button" role="menuitem" onClick={onEdit}>
+            <Pencil size={15} />
+            Edit product
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="admin-row-menu-delete"
+            onClick={onDelete}
+          >
+            <Trash2 size={15} />
+            Delete listing
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProductEditModal({ item, processing, onClose, onSave }) {
+  const [draft, setDraft] = useState({
+    name: item.name || '',
+    category: item.category || '',
+    brand: item.brand || '',
+    model: item.model || '',
+    oemPartNumber: item.oemPartNumber || '',
+    year: item.year ?? '',
+    condition: item.condition || '',
+    inventoryCondition: item.inventoryCondition || '',
+    listingType: item.listingType || 'sale',
+    usage: item.usage || '',
+    price: item.price ?? '',
+    rentalTimeUnit: item.rentalTimeUnit || 'Day',
+    location: item.location || '',
+    description: item.description || '',
+    images: (item.images || []).join('\n'),
+    sellerName: item.seller?.name || '',
+    sellerEmail: item.seller?.email || '',
+    sellerMobileNumber: item.seller?.mobileNumber || '',
+  })
+
+  const updateField = event => {
+    const { name, value } = event.target
+    setDraft(current => ({ ...current, [name]: value }))
+  }
+
+  const submit = async event => {
+    event.preventDefault()
+    const {
+      sellerName,
+      sellerEmail,
+      sellerMobileNumber,
+      ...productDetails
+    } = draft
+    const sellerChanged =
+      sellerName !== (item.seller?.name || '') ||
+      sellerEmail !== (item.seller?.email || '') ||
+      sellerMobileNumber !== (item.seller?.mobileNumber || '')
+    await onSave(item._id, {
+      ...productDetails,
+      year: draft.year === '' ? null : Number(draft.year),
+      price: draft.price === '' ? null : Number(draft.price),
+      images: draft.images.split(/\r?\n/).map(image => image.trim()).filter(Boolean),
+      ...(sellerChanged
+        ? {
+            seller: {
+              name: sellerName,
+              email: sellerEmail,
+              mobileNumber: sellerMobileNumber,
+            },
+          }
+        : {}),
+    })
+  }
+
+  return (
+    <div className="admin-edit-modal">
+      <button
+        type="button"
+        className="admin-edit-modal-backdrop"
+        aria-label="Close product editor"
+        onClick={onClose}
+      />
+      <section
+        className="admin-edit-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-edit-modal-title"
+      >
+        <header className="admin-edit-modal-header">
+          <div>
+            <span className="eyebrow">Marketplace listing</span>
+            <h2 id="admin-edit-modal-title">Edit product details</h2>
+          </div>
+          <button type="button" className="admin-edit-close" onClick={onClose} aria-label="Close editor">
+            <X size={18} />
+          </button>
+        </header>
+        <form className="admin-edit-form" onSubmit={submit}>
+          <div className="admin-edit-fields">
+            <label className="admin-edit-field admin-edit-field-wide">
+              Product name
+              <input name="name" value={draft.name} onChange={updateField} required maxLength={200} />
+            </label>
+            <label className="admin-edit-field">
+              Category
+              <input name="category" value={draft.category} onChange={updateField} required maxLength={120} />
+            </label>
+            <label className="admin-edit-field">
+              Brand
+              <input name="brand" value={draft.brand} onChange={updateField} maxLength={120} />
+            </label>
+            <label className="admin-edit-field">
+              Model
+              <input name="model" value={draft.model} onChange={updateField} maxLength={120} />
+            </label>
+            <label className="admin-edit-field">
+              OEM part number
+              <input name="oemPartNumber" value={draft.oemPartNumber} onChange={updateField} maxLength={120} />
+            </label>
+            <label className="admin-edit-field">
+              Year
+              <input name="year" type="number" step="1" value={draft.year} onChange={updateField} />
+            </label>
+            <label className="admin-edit-field">
+              Condition
+              <input name="condition" value={draft.condition} onChange={updateField} maxLength={80} />
+            </label>
+            <label className="admin-edit-field">
+              Inventory condition
+              <select name="inventoryCondition" value={draft.inventoryCondition} onChange={updateField}>
+                <option value="">Not specified</option>
+                <option>Surplus / Unused</option>
+                <option>Excess Inventory</option>
+                <option>Dead Stock</option>
+                <option>Used Equipment</option>
+              </select>
+            </label>
+            <label className="admin-edit-field">
+              Listing type
+              <select name="listingType" value={draft.listingType} onChange={updateField}>
+                <option value="sale">For sale</option>
+                <option value="rental">For rent</option>
+              </select>
+            </label>
+            <label className="admin-edit-field">
+              Price (INR)
+              <input name="price" type="number" min="0" step="0.01" value={draft.price} onChange={updateField} />
+            </label>
+            {draft.listingType === 'rental' && (
+              <label className="admin-edit-field">
+                Rental period
+                <select name="rentalTimeUnit" value={draft.rentalTimeUnit} onChange={updateField}>
+                  <option>Hour</option>
+                  <option>Day</option>
+                  <option>Week</option>
+                  <option>Month</option>
+                </select>
+              </label>
+            )}
+            <label className="admin-edit-field">
+              Usage
+              <input name="usage" value={draft.usage} onChange={updateField} maxLength={120} />
+            </label>
+            <label className="admin-edit-field admin-edit-field-wide">
+              Location
+              <input name="location" value={draft.location} onChange={updateField} maxLength={160} />
+            </label>
+            <label className="admin-edit-field admin-edit-field-wide">
+              Description
+              <textarea name="description" value={draft.description} onChange={updateField} rows="4" maxLength={10000} />
+            </label>
+            <label className="admin-edit-field admin-edit-field-wide">
+              Product image URLs
+              <textarea name="images" value={draft.images} onChange={updateField} rows="3" />
+              <small>Enter one Cloudinary image URL per line (up to 3).</small>
+            </label>
+            <div className="admin-edit-seller-heading admin-edit-field-wide">
+              <strong>Seller details</strong>
+              <small>Shared seller account: changes apply across their listings. Email is also used to sign in.</small>
+            </div>
+            <label className="admin-edit-field">
+              Seller name
+              <input name="sellerName" value={draft.sellerName} onChange={updateField} required maxLength={120} />
+            </label>
+            <label className="admin-edit-field">
+              Seller email / login
+              <input name="sellerEmail" type="email" value={draft.sellerEmail} onChange={updateField} required maxLength={254} />
+            </label>
+            <label className="admin-edit-field">
+              Seller mobile number
+              <input name="sellerMobileNumber" type="tel" value={draft.sellerMobileNumber} onChange={updateField} maxLength={10} pattern="[6-9][0-9]{9}" />
+              <small>Leave blank if unavailable; otherwise enter a 10-digit Indian number.</small>
+            </label>
+          </div>
+          <footer className="admin-edit-form-actions">
+            <button type="button" className="admin-edit-cancel" onClick={onClose} disabled={processing}>
+              Cancel
+            </button>
+            <button type="submit" className="button button-dark" disabled={processing}>
+              {processing ? <LoaderCircle size={16} className="action-spinner" /> : null}
+              {processing ? 'Saving...' : 'Save changes'}
+            </button>
+          </footer>
+        </form>
+      </section>
     </div>
   )
 }

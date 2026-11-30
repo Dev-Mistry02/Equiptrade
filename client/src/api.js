@@ -125,7 +125,7 @@ async function request(path, options = {}) {
       ...fetchOptions,
       headers,
       credentials: 'include',
-      cache: isGetRequest ? 'default' : 'no-store',
+      cache: fetchOptions.cache || (isGetRequest ? 'default' : 'no-store'),
       signal,
     })
   } catch (error) {
@@ -231,8 +231,8 @@ export const api = {
     try {
       const homeData = await request('/equipment/home', {
         timeoutMs: COLD_START_TIMEOUT_MS,
-        cache: 'default',
         ...options,
+        cache: options?.cache || 'default',
       })
 
       return {

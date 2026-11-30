@@ -4,7 +4,12 @@ import { api, normalizeCategoryCounts } from '../api'
 import { EquipmentCard, Process, SectionHeading } from '../components/MarketplaceComponents'
 import { equipment as featuredEquipment } from '../data'
 import { isPublicQualityListing } from '../listingQuality'
-import { getCachedListings, setCachedListings } from '../marketplaceCache'
+import {
+  getCachedListings,
+  invalidateAllListings,
+  setCachedListings,
+} from '../marketplaceCache'
+import { subscribeToMarketplace } from '../socket'
 
 function optimizeHeroImage(image) {
   try {
@@ -107,13 +112,13 @@ export default function Home({ navigate, setSelected, onSaveListing, search, set
   })
   const [loading, setLoading] = useState(() => !cachedHomeData)
   const [error, setError] = useState('')
-  const loadEquipment = useCallback(async ({ signal } = {}) => {
+  const loadEquipment = useCallback(async ({ signal, cache = 'default' } = {}) => {
     const cached = Boolean(getCachedListings('home'))
     if (!cached) setLoading(true)
     setError('')
 
     try {
-      const data = await api.getHomeEquipment({ signal })
+      const data = await api.getHomeEquipment({ signal, cache })
       if (signal?.aborted) return
       setCachedListings('home', data)
       setHomeData(data)
@@ -133,6 +138,14 @@ export default function Home({ navigate, setSelected, onSaveListing, search, set
     const controller = new AbortController()
     loadEquipment({ signal: controller.signal })
     return () => controller.abort()
+  }, [loadEquipment])
+
+  useEffect(() => {
+    const unsubscribe = subscribeToMarketplace(() => {
+      invalidateAllListings()
+      loadEquipment({ cache: 'no-store' })
+    })
+    return unsubscribe
   }, [loadEquipment])
 
   useEffect(() => {

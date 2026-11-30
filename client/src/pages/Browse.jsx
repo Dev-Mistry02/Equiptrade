@@ -12,7 +12,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { EquipmentCard } from '../components/MarketplaceComponents'
 import { categories, inventoryConditions } from '../data'
-import { getCachedListings, setCachedListings, deleteCachedListings } from '../marketplaceCache'
+import {
+  getCachedListings,
+  setCachedListings,
+  deleteCachedListings,
+  invalidateAllListings,
+} from '../marketplaceCache'
 import { subscribeToMarketplace } from '../socket'
 import { isPublicQualityListing } from '../listingQuality'
 import { toProductSlug } from '../productSlug'
@@ -119,7 +124,7 @@ export default function Browse({
   /*
    * Fetch marketplace data
    */
-  const fetchEquipment = useCallback(async ({ showLoading = true } = {}) => {
+  const fetchEquipment = useCallback(async ({ showLoading = true, cache = 'default' } = {}) => {
     const requestId = ++requestVersion.current
     const cacheKey = getBrowseCacheKey(search, { ...filters, sort, page: filters.page })
     const hasCachedListings = Boolean(getCachedListings(cacheKey))
@@ -138,6 +143,7 @@ export default function Browse({
         sort,
       }, {
         signal: controller.signal,
+        cache,
       })
 
       if (requestId !== requestVersion.current) return
@@ -219,6 +225,12 @@ export default function Browse({
 
     const unsubscribe = subscribeToMarketplace(update => {
       const { id } = update || {}
+
+      if (update.event === 'equipment:updated' && id) {
+        invalidateAllListings()
+        fetchEquipment({ showLoading: false, cache: 'no-store' })
+        return
+      }
 
       if (update.event === 'equipment:sold' || update.soldAt) {
         // A listing was marked sold: drop it from results + clear cache

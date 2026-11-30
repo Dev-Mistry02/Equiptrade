@@ -213,7 +213,7 @@ router.get('/home', async (_req, res) => {
       },
     ])
 
-    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
+    res.set('Cache-Control', 'no-store')
     return res.json({
       listings: summary?.listings || [],
       categories: CATEGORY_GROUPS.map((category, index) => ({
@@ -335,7 +335,7 @@ router.get('/', async (req, res) => {
       })
     }
 
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120')
+    res.set('Cache-Control', 'no-store')
     return res.json({
       listings,
       total,
@@ -498,7 +498,7 @@ router.get('/:idOrSlug', async (req, res) => {
       })
     }
 
-    res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300')
+    res.set('Cache-Control', 'no-store')
     return res.json(item)
   } catch (error) {
     res.status(500).json({

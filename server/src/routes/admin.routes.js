@@ -3,6 +3,7 @@ import mongoose from 'mongoose'
 
 import Equipment from '../models/Equipment.js'
 import Lead from '../models/Lead.js'
+import User from '../models/User.js'
 import { sendListingStatusEmail } from '../services/mailer.js'
 
 import { requireAdmin } from '../middleware/adminAuth.js'
@@ -148,23 +149,205 @@ router.patch('/submissions/:id/details', async (req, res) => {
       return res.status(400).json({ message: 'Invalid listing id.' })
     }
 
-    const oemPartNumber = String(req.body.oemPartNumber || '').trim()
-    if (oemPartNumber.length > 120) {
-      return res.status(400).json({ message: 'OEM part number must be 120 characters or fewer.' })
+    const stringFieldLimits = {
+      name: 200,
+      category: 120,
+      brand: 120,
+      model: 120,
+      oemPartNumber: 120,
+      condition: 80,
+      usage: 120,
+      location: 160,
+      description: 10000,
+    }
+    const allowedFields = new Set([
+      ...Object.keys(stringFieldLimits),
+      'year',
+      'price',
+      'inventoryCondition',
+      'listingType',
+      'rentalTimeUnit',
+      'images',
+      'seller',
+    ])
+    const fields = Object.keys(req.body)
+    if (!fields.length || fields.some(field => !allowedFields.has(field))) {
+      return res.status(400).json({ message: 'Provide valid product details to update.' })
+    }
+
+    const update = {}
+    for (const [field, maxLength] of Object.entries(stringFieldLimits)) {
+      if (!Object.hasOwn(req.body, field)) continue
+      if (typeof req.body[field] !== 'string') {
+        return res.status(400).json({ message: `Enter a valid ${field}.` })
+      }
+      const value = req.body[field].trim()
+      if (value.length > maxLength || ['name', 'category'].includes(field) && !value) {
+        return res.status(400).json({ message: `Enter a valid ${field} (up to ${maxLength} characters).` })
+      }
+      update[field] = value
+    }
+
+    if (Object.hasOwn(req.body, 'year')) {
+      const year = req.body.year
+      if (year !== null && (!Number.isInteger(year) || year < 1800 || year > 2100)) {
+        return res.status(400).json({ message: 'Enter a valid equipment year.' })
+      }
+      update.year = year
+    }
+    if (Object.hasOwn(req.body, 'price')) {
+      const price = req.body.price
+      if (price !== null && (typeof price !== 'number' || !Number.isFinite(price) || price < 0)) {
+        return res.status(400).json({ message: 'Enter a valid non-negative price.' })
+      }
+      update.price = price
+    }
+    if (Object.hasOwn(req.body, 'inventoryCondition')) {
+      const { inventoryCondition } = req.body
+      const allowedConditions = [
+        '',
+        'Surplus / Unused',
+        'Excess Inventory',
+        'Dead Stock',
+        'Used Equipment',
+      ]
+      if (typeof inventoryCondition !== 'string' || !allowedConditions.includes(inventoryCondition)) {
+        return res.status(400).json({ message: 'Choose a valid inventory condition.' })
+      }
+      update.inventoryCondition = inventoryCondition || null
+    }
+    if (Object.hasOwn(req.body, 'listingType')) {
+      if (!['sale', 'rental'].includes(req.body.listingType)) {
+        return res.status(400).json({ message: 'Choose a valid listing type.' })
+      }
+      update.listingType = req.body.listingType
+    }
+    if (Object.hasOwn(req.body, 'rentalTimeUnit')) {
+      if (!['Hour', 'Day', 'Week', 'Month'].includes(req.body.rentalTimeUnit)) {
+        return res.status(400).json({ message: 'Choose a valid rental period.' })
+      }
+      update.rentalTimeUnit = req.body.rentalTimeUnit
+    }
+    if (
+      (update.listingType === 'rental' || req.body.listingType === 'rental') &&
+      !update.rentalTimeUnit
+    ) {
+      return res.status(400).json({ message: 'Choose a rental period for rental listings.' })
+    }
+    if (Object.hasOwn(req.body, 'images')) {
+      const { images } = req.body
+      if (
+        !Array.isArray(images) ||
+        images.length < 1 ||
+        images.length > 3 ||
+        images.some(image =>
+          typeof image !== 'string' ||
+          !/^https:\/\/res\.cloudinary\.com\/[^/\s]+\/image\/upload\/.+/.test(image)
+        )
+      ) {
+        return res.status(400).json({ message: 'Add 1 to 3 valid Cloudinary image URLs.' })
+      }
+      update.images = images.map(image => image.trim())
+    }
+
+    let sellerUpdate
+    if (Object.hasOwn(req.body, 'seller')) {
+      const { seller } = req.body
+      const allowedSellerFields = ['name', 'email', 'mobileNumber']
+      if (
+        !seller ||
+        typeof seller !== 'object' ||
+        Array.isArray(seller) ||
+        !Object.keys(seller).length ||
+        Object.keys(seller).some(field => !allowedSellerFields.includes(field))
+      ) {
+        return res.status(400).json({ message: 'Provide valid seller details.' })
+      }
+
+      sellerUpdate = {}
+      if (Object.hasOwn(seller, 'name')) {
+        const name = typeof seller.name === 'string' ? seller.name.trim() : ''
+        if (!name || name.length > 120) {
+          return res.status(400).json({ message: 'Enter a seller name (up to 120 characters).' })
+        }
+        sellerUpdate.name = name
+      }
+      if (Object.hasOwn(seller, 'email')) {
+        const email = typeof seller.email === 'string' ? seller.email.trim().toLowerCase() : ''
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return res.status(400).json({ message: 'Enter a valid seller email address.' })
+        }
+        sellerUpdate.email = email
+      }
+      if (Object.hasOwn(seller, 'mobileNumber')) {
+        const mobileNumber = typeof seller.mobileNumber === 'string'
+          ? seller.mobileNumber.trim()
+          : null
+        if (
+          mobileNumber === null ||
+          mobileNumber && !/^[6-9]\d{9}$/.test(mobileNumber)
+        ) {
+          return res.status(400).json({ message: 'Enter a valid 10-digit Indian mobile number or leave it blank.' })
+        }
+        sellerUpdate.mobileNumber = mobileNumber
+      }
+      if (!Object.keys(sellerUpdate).length) {
+        return res.status(400).json({ message: 'Provide seller details to update.' })
+      }
+    }
+
+    if (sellerUpdate) {
+      const existingListing = await Equipment.findById(req.params.id).select('seller').lean()
+      if (!existingListing) {
+        return res.status(404).json({ message: 'Equipment listing not found.' })
+      }
+      if (!existingListing.seller) {
+        return res.status(404).json({ message: 'Seller account not found.' })
+      }
+      const seller = await User.findByIdAndUpdate(
+        existingListing.seller,
+        { $set: sellerUpdate },
+        { new: true, runValidators: true }
+      )
+      if (!seller) {
+        return res.status(404).json({ message: 'Seller account not found.' })
+      }
     }
 
     const listing = await Equipment.findByIdAndUpdate(
       req.params.id,
-      { $set: { oemPartNumber } },
+      { $set: update },
       { new: true, runValidators: true }
-    ).lean()
+    ).populate('seller', 'name email mobileNumber verified').lean()
 
     if (!listing) {
       return res.status(404).json({ message: 'Equipment listing not found.' })
     }
 
+    try {
+      req.app.locals.io?.to('marketplace').emit('equipment:updated', {
+        event: 'equipment:updated',
+        id: String(listing._id),
+        listing: {
+          ...listing,
+          seller: listing.seller
+            ? {
+                _id: listing.seller._id,
+                name: listing.seller.name,
+                verified: listing.seller.verified,
+              }
+            : null,
+        },
+      })
+    } catch (emitError) {
+      console.error('Socket.io emit failed (equipment:updated):', emitError.message)
+    }
+
     return res.status(200).json(listing)
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'That seller email is already in use by another account.' })
+    }
     console.error('Failed to update listing details:', error)
     return res.status(500).json({ message: 'Failed to update listing details.' })
   }

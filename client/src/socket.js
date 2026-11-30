@@ -25,9 +25,11 @@ export function subscribeToMarketplace(onUpdate) {
   const s = getSocket()
   s.on('equipment:sold', onUpdate)
   s.on('equipment:created', onUpdate)
+  s.on('equipment:updated', onUpdate)
   return () => {
     s.off('equipment:sold', onUpdate)
     s.off('equipment:created', onUpdate)
+    s.off('equipment:updated', onUpdate)
   }
 }
 

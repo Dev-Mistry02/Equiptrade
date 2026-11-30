@@ -176,6 +176,23 @@ export default function ProductDetail({
     const unsubscribe = subscribeToMarketplace(update => {
       const { id } = update || {}
       if (
+        update.event === 'equipment:updated' &&
+        id &&
+        String(item._id || item.id) === String(id) &&
+        update.listing
+      ) {
+        setItem(update.listing)
+        setCachedProduct(slug, update.listing)
+        setAllListings(current => current.map(listing =>
+          String(listing._id || listing.id) === String(id)
+            ? update.listing
+            : listing
+        ))
+        invalidateAllListings()
+        return
+      }
+
+      if (
         (update.event === 'equipment:sold' || update.soldAt) &&
         id &&
         (String(item._id || item.id) === String(id))
