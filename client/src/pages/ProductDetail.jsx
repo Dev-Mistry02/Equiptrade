@@ -1,4 +1,4 @@
-import {
+  import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
@@ -1423,9 +1423,9 @@ export default function ProductDetail({
         <div className="pd-inspection-notice-content">
           <span className="pd-inspection-notice-icon">⚠</span>
           <p className="pd-inspection-notice-text">
-            Buyers are strongly advised to personally inspect and verify the
-            equipment, its condition, quality, and functionality before making
-            any purchase.
+            <strong>IMPORTANT:</strong> Buyers are strongly advised to personally
+            inspect and verify the equipment, its condition, quality, and
+            functionality before making any purchase.
           </p>
           <button
             type="button"
