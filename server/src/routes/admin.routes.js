@@ -5,6 +5,7 @@ import Equipment from '../models/Equipment.js'
 import Lead from '../models/Lead.js'
 import User from '../models/User.js'
 import { sendListingStatusEmail } from '../services/mailer.js'
+import { invalidateApiCache } from '../services/apiCache.js'
 
 import { requireAdmin } from '../middleware/adminAuth.js'
 
@@ -324,6 +325,8 @@ router.patch('/submissions/:id/details', async (req, res) => {
       return res.status(404).json({ message: 'Equipment listing not found.' })
     }
 
+    await invalidateApiCache()
+
     try {
       req.app.locals.io?.to('marketplace').emit('equipment:updated', {
         event: 'equipment:updated',
@@ -382,6 +385,7 @@ router.patch('/submissions/:id/quality-hold', async (req, res) => {
     ).lean()
 
     if (!listing) return res.status(404).json({ message: 'Equipment listing not found.' })
+    await invalidateApiCache()
     return res.json({
       ...listing,
       qualityReviewFlag: listing.isQualityHold,
@@ -466,6 +470,7 @@ router.patch('/submissions/:id/status', async (req, res) => {
       })
     }
 
+    await invalidateApiCache()
 
     // ==================================================
     // RESPOND IMMEDIATELY
@@ -537,6 +542,8 @@ router.delete('/submissions/:id', async (req, res) => {
         message: 'Submission not found.',
       })
     }
+
+    await invalidateApiCache()
 
     res.status(200).json({
       message: 'Listing deleted.',

@@ -45,7 +45,7 @@ export default function Browse({
     minPrice: '',
     maxPrice: '',
     page: 1,
-    limit: 24,
+    limit: 12,
     ...initialFilters,
   }))
   const [sort, setSort] = useState(initialFilters?.sort || 'newest')
@@ -63,6 +63,7 @@ export default function Browse({
   const [loading, setLoading] = useState(
     () => !getCachedListings(browseCacheKey)
   )
+  const [loadingMore, setLoadingMore] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const requestVersion = useRef(0)
   const activeRequest = useRef(null)
@@ -78,7 +79,7 @@ export default function Browse({
       minPrice: initialFilters.minPrice || '',
       maxPrice: initialFilters.maxPrice || '',
       page: initialFilters.page || 1,
-      limit: initialFilters.limit || 24,
+      limit: initialFilters.limit || 12,
     })
     setSort(initialFilters.sort || 'newest')
   }, [initialFilters])
@@ -136,6 +137,7 @@ export default function Browse({
     try {
       setError('')
       if (showLoading && !hasCachedListings) setLoading(true)
+      if (filters.page > 1) setLoadingMore(true)
 
       const data = await api.getEquipment({
         search,
@@ -150,7 +152,13 @@ export default function Browse({
 
       if (data && Array.isArray(data.listings)) {
         setCachedListings(cacheKey, data)
-        setEquipment(data.listings)
+        setEquipment(current =>
+          filters.page > 1
+            ? [...current, ...data.listings.filter(item =>
+              !current.some(existing => String(existing._id) === String(item._id))
+            )]
+            : data.listings
+        )
         setTotalPages(data.pages || 0)
         setTotalListings(data.total || 0)
       } else {
@@ -164,6 +172,7 @@ export default function Browse({
       if (requestId === requestVersion.current) {
         activeRequest.current = null
         setLoading(false)
+        setLoadingMore(false)
       }
     }
   }, [search, filters, sort])
@@ -273,6 +282,7 @@ export default function Browse({
     setFilters(current => ({
       ...current,
       [name]: value,
+      page: 1,
     }))
   }
 
@@ -289,7 +299,7 @@ export default function Browse({
       minPrice: '',
       maxPrice: '',
       page: 1,
-      limit: 24,
+      limit: 12,
     })
   }
 
@@ -339,6 +349,7 @@ export default function Browse({
             ...current,
             category: '',
             inventoryCondition: 'surplus',
+            page: 1,
           }))}
         >
           View surplus listings
@@ -385,7 +396,10 @@ export default function Browse({
           Sort by:
           <select
             value={sort}
-            onChange={event => setSort(event.target.value)}
+            onChange={event => {
+              setSort(event.target.value)
+              setFilters(current => ({ ...current, page: 1 }))
+            }}
             aria-label="Sort equipment listings"
           >
             <option value="newest">Newest listings</option>
@@ -631,9 +645,17 @@ export default function Browse({
         <div className="results">
 
           {error ? (
-            <p className="data-error">
-              {error}
-            </p>
+            <section className="browse-load-error" role="alert">
+              <h2>We couldn’t load equipment</h2>
+              <p>{error}</p>
+              <button
+                type="button"
+                className="button button-dark"
+                onClick={() => fetchEquipment({ cache: 'no-store' })}
+              >
+                Try again
+              </button>
+            </section>
           ) : (
             <>
 
@@ -664,10 +686,11 @@ export default function Browse({
               {filtered.length ? (
                 <div className="listing-grid browse-grid">
 
-                  {filtered.map(item => (
+                  {filtered.map((item, index) => (
                     <EquipmentCard
                       item={item}
                       key={item._id}
+                      priority={index < 4}
                       onSave={onSaveListing}
                       onClick={() => {
                         const slug = toProductSlug(item.name) || item._id
@@ -681,9 +704,18 @@ export default function Browse({
 
                 </div>
               ) : loading ? (
-                <p className="empty-state" role="status">
-                  Loading equipment listings…
-                </p>
+                <div className="listing-grid browse-grid" aria-label="Loading equipment listings" aria-busy="true">
+                  {Array.from({ length: 12 }, (_, index) => (
+                    <div className="equipment-card skeleton-card" key={index}>
+                      <div className="skeleton-block skeleton-image" />
+                      <div className="equipment-body">
+                        <div className="skeleton-block skeleton-line skeleton-line-short" />
+                        <div className="skeleton-block skeleton-line" />
+                        <div className="skeleton-block skeleton-line skeleton-line-medium" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               ) : (
                 <section className="browse-no-results" aria-labelledby="browse-no-results-title">
                   <h2 id="browse-no-results-title">No matching equipment found</h2>
@@ -732,26 +764,15 @@ export default function Browse({
               )}
 
               {/* PAGINATION */}
-              {totalPages > 1 && !loading && (
+              {filters.page < totalPages && !loading && (
                 <div className="pagination-controls">
                   <button
                     type="button"
                     className="pagination-button"
-                    disabled={filters.page <= 1}
-                    onClick={() => setFilters(current => ({ ...current, page: current.page - 1 }))}
-                  >
-                    ← Previous
-                  </button>
-                  <span className="pagination-page">
-                    {filters.page} of {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="pagination-button"
-                    disabled={filters.page >= totalPages}
+                    disabled={loadingMore}
                     onClick={() => setFilters(current => ({ ...current, page: current.page + 1 }))}
                   >
-                    Next →
+                    {loadingMore ? 'Loading more…' : 'Load more equipment'}
                   </button>
                 </div>
               )}

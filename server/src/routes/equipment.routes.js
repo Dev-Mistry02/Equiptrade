@@ -7,6 +7,7 @@ import {
   sendBuyerEnquiryEmails,
   sendListingSubmissionEmail,
 } from '../services/mailer.js'
+import { getCachedJson, invalidateApiCache, setCachedJson } from '../services/apiCache.js'
 
 const router = Router()
 const MONTHLY_LISTING_LIMIT = 10
@@ -25,6 +26,9 @@ const PUBLIC_LISTING_FILTER = {
   category: { $type: 'string', $ne: '', $regex: /\S/ },
   'images.0': /^https:\/\/res\.cloudinary\.com\/[^/\s]+\/image\/upload\/.+/,
 }
+const PUBLIC_LISTING_FIELDS =
+  '_id name category brand model oemPartNumber year condition inventoryCondition status verificationStatus listingType price rentalTimeUnit location images seller isActive isQualityHold createdAt updatedAt'
+const PUBLIC_LISTING_CACHE_TTL_MS = 15 * 1000
 const SURPLUS_INVENTORY_CONDITIONS = [
   'Surplus / Unused',
   'Excess Inventory',
@@ -232,6 +236,31 @@ router.get('/home', async (_req, res) => {
 
 router.get('/', async (req, res) => {
   try {
+    const rawPage = Number.parseInt(String(req.query.page || '1'), 10)
+    const rawLimit = Number.parseInt(String(req.query.limit || '12'), 10)
+    const page = Number.isFinite(rawPage) ? Math.max(1, rawPage) : 1
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(20, Math.max(12, rawLimit))
+      : 12
+    const cacheKey = `equipment:${JSON.stringify({
+      search: req.query.search || '',
+      category: req.query.category || '',
+      condition: req.query.condition || '',
+      inventoryCondition: req.query.inventoryCondition || '',
+      oemPartNumber: req.query.oemPartNumber || '',
+      location: req.query.location || '',
+      minPrice: req.query.minPrice || '',
+      maxPrice: req.query.maxPrice || '',
+      sort: req.query.sort || 'newest',
+      page,
+      limit,
+    })}`
+    const cached = await getCachedJson(cacheKey)
+    if (cached) {
+      res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60')
+      return res.json(cached)
+    }
+
     const query = { ...PUBLIC_LISTING_FILTER }
     const andFilters = []
 
@@ -308,14 +337,12 @@ router.get('/', async (req, res) => {
         ? { price: -1, createdAt: -1 }
         : { createdAt: -1 }
 
-    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10))
-    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '24'), 10)))
     const skip = (page - 1) * limit
 
     const [listings, total] = await Promise.all([
       Equipment.find(query)
         .sort(sort)
-        .populate('seller', 'name verified')
+        .select(PUBLIC_LISTING_FIELDS)
         .lean()
         .skip(skip)
         .limit(limit),
@@ -335,14 +362,18 @@ router.get('/', async (req, res) => {
       })
     }
 
-    res.set('Cache-Control', 'no-store')
-    return res.json({
+    const response = {
       listings,
       total,
       page,
       pages: Math.ceil(total / limit),
       limit,
-    })
+      hasNextPage: page < Math.ceil(total / limit),
+    }
+
+    await setCachedJson(cacheKey, response, PUBLIC_LISTING_CACHE_TTL_MS)
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60')
+    return res.json(response)
   } catch (error) {
     res.status(500).json({
       message: error.message,
@@ -563,6 +594,7 @@ router.post('/', requireUser, async (req, res) => {
     }
 
     const listing = await Equipment.create(listingData)
+    await invalidateApiCache()
 
     const seller = await listing.populate('seller', 'name email')
     let emailSent = false
@@ -643,6 +675,8 @@ router.patch('/:id/sold', requireUser, async (req, res) => {
     if (!updated) {
       return res.status(404).json({ message: 'Equipment listing not found.' })
     }
+
+    await invalidateApiCache()
 
     try {
       const io = req.app.locals.io

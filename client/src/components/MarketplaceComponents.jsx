@@ -34,7 +34,7 @@ export function getResponsiveImageSource(image, width) {
   }
 }
 
-export function EquipmentCard({ item, onClick, onSave, imageSizes }) {
+export function EquipmentCard({ item, onClick, onSave, imageSizes, priority = false }) {
   const image = item.images?.[0]
   const listingId = item._id || item.id
   const [saved, setSaved] = useState(() => isListingSaved(listingId))
@@ -94,7 +94,8 @@ export function EquipmentCard({ item, onClick, onSave, imageSizes }) {
             alt={item.name}
             width="800"
             height="550"
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
           />
         ) : (

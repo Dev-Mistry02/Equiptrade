@@ -47,6 +47,7 @@ const equipmentSchema = new mongoose.Schema({
 }, { timestamps: true })
 
 equipmentSchema.index({ status: 1, category: 1, createdAt: -1 })
+equipmentSchema.index({ status: 1, isActive: 1, isQualityHold: 1, createdAt: -1 })
 equipmentSchema.index({ status: 1, inventoryCondition: 1, createdAt: -1 })
 equipmentSchema.index({ status: 1, condition: 1, createdAt: -1 })
 equipmentSchema.index({ status: 1, price: 1, createdAt: -1 })
