@@ -793,7 +793,7 @@ export default function ProductDetail({
               </div>
               <div className="pd-trust-text">
                 <strong>Physical Review</strong>
-                <small>Checked by EquipTrade inspection team</small>
+                <small>Customer needs to check the product codition by their own</small>
               </div>
             </div>
 
@@ -830,9 +830,11 @@ export default function ProductDetail({
           </div>
 
           <h1 className="pd-title">{item.name}</h1>
-          {item.inventoryCondition && (
+          {(item.listingType === 'rental' || item.inventoryCondition) && (
             <span className="inventory-condition-badge pd-inventory-condition-badge">
-              {item.inventoryCondition}
+              {item.listingType === 'rental'
+                ? 'rental'
+                : item.inventoryCondition}
             </span>
           )}
 

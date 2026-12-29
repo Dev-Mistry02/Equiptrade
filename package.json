@@ -3,12 +3,11 @@
   "private": true,
   "scripts": {
     "dev": "npm run dev:local",
-    "dev:local": "concurrently \"npm run dev --prefix client\" \"npm run dev --prefix server\"",
+    "dev:local": "node scripts/dev-local.js",
     "build": "npm run build --prefix client",
     "start": "npm run start --prefix server",
     "install:all": "npm install --prefix client && npm install --prefix server"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
   }
 }

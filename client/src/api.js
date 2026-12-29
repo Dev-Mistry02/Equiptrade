@@ -19,7 +19,7 @@ const isLocalApiUrl = url => {
 }
 const configuredApiIsLocal = isLocalApiUrl(configuredApiUrl)
 const useDevelopmentProxy =
-  import.meta.env.DEV && (!configuredApiUrl || configuredApiIsLocal)
+  import.meta.env.DEV
 const baseApiUrl = useDevelopmentProxy
   ? ''
   : configuredApiUrl && (isLocalFrontend || !configuredApiIsLocal)

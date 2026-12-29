@@ -1,5 +1,4 @@
 import express from 'express';
-import zlib from 'node:zlib';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import http from 'node:http';
@@ -19,36 +18,6 @@ import Equipment from './models/Equipment.js';
 const app = express();
 
 app.disable('x-powered-by');
-app.use((req, res, next) => {
-  const acceptEncoding = String(req.headers['accept-encoding'] || '')
-  const originalWrite = res.write.bind(res)
-  const originalEnd = res.end.bind(res)
-  let compressor
-
-  if (acceptEncoding.includes('br')) {
-    compressor = zlib.createBrotliCompress()
-  } else if (acceptEncoding.includes('gzip')) {
-    compressor = zlib.createGzip()
-  }
-
-  if (!compressor) return next()
-
-  res.setHeader('Content-Encoding', acceptEncoding.includes('br') ? 'br' : 'gzip')
-  res.setHeader('Vary', 'Accept-Encoding')
-  res.removeHeader('Content-Length')
-
-  compressor.on('data', chunk => originalWrite(chunk))
-  compressor.on('end', () => originalEnd())
-  compressor.on('error', error => {
-    console.error('Response compression failed:', error)
-  })
-  res.write = chunk => compressor.write(chunk)
-  res.end = chunk => {
-    if (chunk) compressor.write(chunk)
-    compressor.end()
-  }
-  next()
-});
 
 // Resolve the production React build directory.
 const __filename = fileURLToPath(import.meta.url);
@@ -312,12 +281,14 @@ async function startServer() {
   try {
     validateSecuritySecrets();
 
-    await connectToDatabase();
-
     const port = env.port || process.env.PORT || 4000;
 
     httpServer.listen(port, '0.0.0.0', () => {
       console.log(`EquipTrade server listening on port ${port}`);
+    });
+
+    connectToDatabase().catch(error => {
+      console.error('Database initialization failed:', error.message);
     });
   } catch (error) {
     console.error('Server startup failed:', error.message);
